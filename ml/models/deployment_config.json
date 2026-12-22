@@ -1,5 +1,7 @@
+
 {
-    "best_model": "Logistic Regression",
-    "model_file": "logistic_regression.pkl",
-    "requires_scaling": true
+    "best_model": "Baseline Logistic Regression",
+    "model_file": "logistic_regression_pipeline.pkl",
+    "requires_scaling": true,
+    "decision_threshold": 0.50
 }

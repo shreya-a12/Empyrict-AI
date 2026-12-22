@@ -1,0 +1,214 @@
+{
+    "experiment": "Comparison of thresholds 0.41, 0.44, 0.45",
+    "random_state": 42,
+    "number_of_folds": 5,
+    "fold_thresholds": [
+        0.35000000000000003,
+        0.21000000000000002,
+        0.21000000000000002,
+        0.33,
+        0.38000000000000006
+    ],
+    "mean_threshold": 0.29600000000000004,
+    "median_threshold": 0.33,
+    "threshold_standard_deviation": 0.07200000000000001,
+    "fold_results": [
+        {
+            "fold": 1,
+            "selected_threshold": 0.35000000000000003,
+            "threshold_selection_metrics": {
+                "threshold": 0.35000000000000003,
+                "precision": 0.5416666666666666,
+                "recall": 0.6842105263157895,
+                "f1_score": 0.6046511627906976
+            },
+            "validation_metrics": {
+                "threshold": 0.35000000000000003,
+                "accuracy": 0.885593220338983,
+                "precision": 0.6774193548387096,
+                "recall": 0.5526315789473685,
+                "f1_score": 0.6086956521739131,
+                "roc_auc": 0.8203083466241361,
+                "confusion_matrix": [
+                    [
+                        188,
+                        10
+                    ],
+                    [
+                        17,
+                        21
+                    ]
+                ]
+            }
+        },
+        {
+            "fold": 2,
+            "selected_threshold": 0.21000000000000002,
+            "threshold_selection_metrics": {
+                "threshold": 0.21000000000000002,
+                "precision": 0.42592592592592593,
+                "recall": 0.6052631578947368,
+                "f1_score": 0.5
+            },
+            "validation_metrics": {
+                "threshold": 0.21000000000000002,
+                "accuracy": 0.8042553191489362,
+                "precision": 0.42857142857142855,
+                "recall": 0.631578947368421,
+                "f1_score": 0.5106382978723404,
+                "roc_auc": 0.8195297889393536,
+                "confusion_matrix": [
+                    [
+                        165,
+                        32
+                    ],
+                    [
+                        14,
+                        24
+                    ]
+                ]
+            }
+        },
+        {
+            "fold": 3,
+            "selected_threshold": 0.21000000000000002,
+            "threshold_selection_metrics": {
+                "threshold": 0.21000000000000002,
+                "precision": 0.4838709677419355,
+                "recall": 0.7894736842105263,
+                "f1_score": 0.6
+            },
+            "validation_metrics": {
+                "threshold": 0.21000000000000002,
+                "accuracy": 0.7787234042553192,
+                "precision": 0.40540540540540543,
+                "recall": 0.7894736842105263,
+                "f1_score": 0.5357142857142857,
+                "roc_auc": 0.8602725086828747,
+                "confusion_matrix": [
+                    [
+                        153,
+                        44
+                    ],
+                    [
+                        8,
+                        30
+                    ]
+                ]
+            }
+        },
+        {
+            "fold": 4,
+            "selected_threshold": 0.33,
+            "threshold_selection_metrics": {
+                "threshold": 0.33,
+                "precision": 0.4864864864864865,
+                "recall": 0.47368421052631576,
+                "f1_score": 0.48
+            },
+            "validation_metrics": {
+                "threshold": 0.33,
+                "accuracy": 0.8978723404255319,
+                "precision": 0.6842105263157895,
+                "recall": 0.6842105263157895,
+                "f1_score": 0.6842105263157895,
+                "roc_auc": 0.8856532193427732,
+                "confusion_matrix": [
+                    [
+                        185,
+                        12
+                    ],
+                    [
+                        12,
+                        26
+                    ]
+                ]
+            }
+        },
+        {
+            "fold": 5,
+            "selected_threshold": 0.38000000000000006,
+            "threshold_selection_metrics": {
+                "threshold": 0.38000000000000006,
+                "precision": 0.65,
+                "recall": 0.6842105263157895,
+                "f1_score": 0.6666666666666666
+            },
+            "validation_metrics": {
+                "threshold": 0.38000000000000006,
+                "accuracy": 0.8765957446808511,
+                "precision": 0.6216216216216216,
+                "recall": 0.6052631578947368,
+                "f1_score": 0.6133333333333333,
+                "roc_auc": 0.8101790008014961,
+                "confusion_matrix": [
+                    [
+                        183,
+                        14
+                    ],
+                    [
+                        15,
+                        23
+                    ]
+                ]
+            }
+        }
+    ],
+    "test_metrics": {
+        "threshold_0.41": {
+            "threshold": 0.41,
+            "accuracy": 0.8707482993197279,
+            "precision": 0.6363636363636364,
+            "recall": 0.44680851063829785,
+            "f1_score": 0.525,
+            "roc_auc": 0.8115255405289,
+            "confusion_matrix": [
+                [
+                    235,
+                    12
+                ],
+                [
+                    26,
+                    21
+                ]
+            ]
+        },
+        "threshold_0.44": {
+            "threshold": 0.44,
+            "accuracy": 0.8707482993197279,
+            "precision": 0.6451612903225806,
+            "recall": 0.425531914893617,
+            "f1_score": 0.5128205128205128,
+            "roc_auc": 0.8115255405289,
+            "confusion_matrix": [
+                [
+                    236,
+                    11
+                ],
+                [
+                    27,
+                    20
+                ]
+            ]
+        },
+        "threshold_0.45": {
+            "threshold": 0.45,
+            "accuracy": 0.8707482993197279,
+            "precision": 0.6551724137931034,
+            "recall": 0.40425531914893614,
+            "f1_score": 0.5,
+            "roc_auc": 0.8115255405289,
+            "confusion_matrix": [
+                [
+                    237,
+                    10
+                ],
+                [
+                    28,
+                    19
+                ]
+            ]
+        }
+    },
+    "note": "Exploratory results only. The same test split has been examined in previous experiments. Existing production artifacts are unchanged. The saved pipeline's predict() method retains the default 0.50 decision threshold."
+}

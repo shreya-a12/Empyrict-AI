@@ -1,3 +1,4 @@
+
 import os
 import joblib
 import pandas as pd
@@ -6,97 +7,215 @@ from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 
 
-def preprocess_data(verbose=True):
+# ============================================================
+# PATH CONFIGURATION
+# ============================================================
 
-    # Get the current file's directory
-    current_dir = os.path.dirname(__file__)
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-    # Build the path to the dataset
-    dataset_path = os.path.join(
-        current_dir,
+DATASET_PATH = os.path.abspath(
+    os.path.join(
+        CURRENT_DIR,
         "..",
         "..",
         "dataset",
         "WA_Fn-UseC_-HR-Employee-Attrition.csv"
     )
+)
 
-    # Normalize the path
-    dataset_path = os.path.abspath(dataset_path)
+MODELS_PATH = os.path.abspath(
+    os.path.join(CURRENT_DIR, "..", "models")
+)
 
-    # Load the dataset
-    df = pd.read_csv(dataset_path)
+UNNECESSARY_COLUMNS = [
+    "EmployeeCount",
+    "EmployeeNumber",
+    "Over18",
+    "StandardHours"
+]
 
-    # Display first 5 rows
+
+# ============================================================
+# HELPER FUNCTION
+# ============================================================
+
+def load_dataset():
+    """
+    Load the employee attrition dataset and validate its
+    existence and required target column.
+    """
+
+    if not os.path.exists(DATASET_PATH):
+        raise FileNotFoundError(
+            f"Dataset not found at: {DATASET_PATH}"
+        )
+
+    df = pd.read_csv(DATASET_PATH)
+
+    if "Attrition" not in df.columns:
+        raise ValueError(
+            "The dataset must contain an 'Attrition' column."
+        )
+
+    return df
+
+
+# ============================================================
+# RAW DATA LOADING FOR NEW ML PIPELINES
+# ============================================================
+
+def load_raw_data():
+    """
+    Load raw employee features and binary attrition labels.
+
+    No categorical encoding, scaling, or model artifacts
+    are created here. The sklearn model pipeline handles
+    imputation, encoding, scaling, and classification.
+    """
+
+    df = load_dataset()
+
+    # Validate target labels before converting them.
+    if df["Attrition"].isna().any():
+        raise ValueError(
+            "The Attrition column contains missing values."
+        )
+
+    unexpected_labels = (
+        set(df["Attrition"].unique()) - {"Yes", "No"}
+    )
+
+    if unexpected_labels:
+        raise ValueError(
+            f"Unexpected Attrition labels: {unexpected_labels}"
+        )
+
+    # Remove columns that are not useful for prediction.
+    df = df.drop(
+        columns=UNNECESSARY_COLUMNS,
+        errors="ignore"
+    )
+
+    # Separate input features and target.
+    X = df.drop(columns=["Attrition"]).copy()
+
+    # Encode target consistently: No = 0, Yes = 1.
+    y = df["Attrition"].map({
+        "No": 0,
+        "Yes": 1
+    }).astype(int)
+
+    if X.empty:
+        raise ValueError(
+            "The dataset contains no employee features."
+        )
+
+    if len(X) != len(y):
+        raise ValueError(
+            "Feature and target row counts do not match."
+        )
+
+    return X, y
+
+
+# ============================================================
+# LEGACY PREPROCESSING FOR EXISTING EXPERIMENTS
+# ============================================================
+
+def preprocess_data(verbose=True):
+    """
+    Legacy preprocessing function retained for compatibility
+    with existing scripts and experiments.
+
+    IMPORTANT:
+    This function one-hot encodes the dataset before splitting.
+    Use load_raw_data() with an sklearn Pipeline for the new
+    leakage-safe training and prediction workflow.
+    """
+
+    df = load_dataset()
+
+    # --------------------------------------------------------
+    # 1. Explore the dataset
+    # --------------------------------------------------------
+
     if verbose:
         print("\nFirst 5 Rows:")
         print(df.head())
 
-    # Dataset shape
-    if verbose:
         print("\nDataset Shape:")
         print(df.shape)
 
-    # Display dataset information
-    if verbose:
         print("\nDataset Information:")
         df.info()
 
-    # Check for missing values
-    if verbose:
         print("\nMissing Values:")
         print(df.isnull().sum())
 
-    # Display statistical summary of numerical columns
-    if verbose:
         print("\nStatistical Summary:")
         print(df.describe())
 
-    # Display all column names
-    if verbose:
         print("\nColumn Names:")
         print(df.columns.tolist())
 
-    # Display target variable distribution
-    if verbose:
         print("\nAttrition Value Counts:")
         print(df["Attrition"].value_counts())
 
-    # Display target variable percentages
-    if verbose:
         print("\nAttrition Percentage:")
-        print(df["Attrition"].value_counts(normalize=True) * 100)
+        print(
+            df["Attrition"].value_counts(normalize=True) * 100
+        )
 
-    # Check duplicate rows
-    if verbose:
         print("\nDuplicate Rows:")
         print(df.duplicated().sum())
 
-    # Check columns with only one unique value
-    if verbose:
         print("\nColumns with only one unique value:")
         for column in df.columns:
             if df[column].nunique() == 1:
                 print(column)
 
-    # Remove unnecessary columns
-    df = df.drop(
-        columns=[
-            "EmployeeCount",
-            "EmployeeNumber",
-            "Over18",
-            "StandardHours"
-        ]
+    # --------------------------------------------------------
+    # 2. Validate and clean target
+    # --------------------------------------------------------
+
+    if df["Attrition"].isna().any():
+        raise ValueError(
+            "The Attrition column contains missing values."
+        )
+
+    unexpected_labels = (
+        set(df["Attrition"].unique()) - {"Yes", "No"}
     )
 
-    # Separate features and target
-    X = df.drop("Attrition", axis=1)
-    y = df["Attrition"]
+    if unexpected_labels:
+        raise ValueError(
+            f"Unexpected Attrition labels: {unexpected_labels}"
+        )
+
+    # --------------------------------------------------------
+    # 3. Remove unnecessary columns
+    # --------------------------------------------------------
+
+    df = df.drop(
+        columns=UNNECESSARY_COLUMNS,
+        errors="ignore"
+    )
+
+    # --------------------------------------------------------
+    # 4. Separate features and target
+    # --------------------------------------------------------
+
+    X = df.drop(columns=["Attrition"]).copy()
+    y = df["Attrition"].copy()
 
     if verbose:
         print("\nFeature Matrix Shape:", X.shape)
         print("Target Vector Shape:", y.shape)
 
-    # Encode target variable
+    # --------------------------------------------------------
+    # 5. Encode target labels
+    # --------------------------------------------------------
+
     label_encoder = LabelEncoder()
     y = label_encoder.fit_transform(y)
 
@@ -104,25 +223,58 @@ def preprocess_data(verbose=True):
         print("\nEncoded Target Values:")
         print(y[:10])
 
-    # One-Hot Encode categorical columns
+        print("\nTarget Label Mapping:")
+        print(
+            dict(
+                zip(
+                    label_encoder.classes_,
+                    label_encoder.transform(
+                        label_encoder.classes_
+                    )
+                )
+            )
+        )
+
+    # --------------------------------------------------------
+    # 6. One-hot encode categorical features
+    # --------------------------------------------------------
+
     X = pd.get_dummies(X, drop_first=True)
 
     if verbose:
         print("\nFeature Matrix After Encoding:")
         print(X.shape)
 
-    # Create models directory if it doesn't exist
-    models_path = os.path.join(current_dir, "..", "models")
-    os.makedirs(models_path, exist_ok=True)
+    # --------------------------------------------------------
+    # 7. Create models directory
+    # --------------------------------------------------------
 
-    # Save feature column names
-    feature_columns_path = os.path.join(models_path, "feature_columns.pkl")
-    joblib.dump(X.columns.tolist(), feature_columns_path)
+    os.makedirs(MODELS_PATH, exist_ok=True)
+
+    # --------------------------------------------------------
+    # 8. Save feature columns for legacy scripts
+    # --------------------------------------------------------
+
+    feature_columns_path = os.path.join(
+        MODELS_PATH,
+        "feature_columns.pkl"
+    )
+
+    joblib.dump(
+        X.columns.tolist(),
+        feature_columns_path
+    )
 
     if verbose:
-        print("\nFeature columns saved successfully!")
+        print(
+            "\nFeature columns saved successfully:",
+            feature_columns_path
+        )
 
-    # Split dataset into training and testing
+    # --------------------------------------------------------
+    # 9. Split the dataset
+    # --------------------------------------------------------
+
     X_train, X_test, y_train, y_test = train_test_split(
         X,
         y,
@@ -135,7 +287,10 @@ def preprocess_data(verbose=True):
         print("\nTraining Set:", X_train.shape)
         print("Testing Set:", X_test.shape)
 
-    # Scale the data
+    # --------------------------------------------------------
+    # 10. Scale using training data only
+    # --------------------------------------------------------
+
     scaler = StandardScaler()
 
     X_train_scaled = scaler.fit_transform(X_train)
@@ -144,12 +299,26 @@ def preprocess_data(verbose=True):
     if verbose:
         print("\nData Scaling Completed.")
 
-    # Save scaler
-    scaler_path = os.path.join(models_path, "scaler.pkl")
+    # --------------------------------------------------------
+    # 11. Save scaler for legacy scripts
+    # --------------------------------------------------------
+
+    scaler_path = os.path.join(
+        MODELS_PATH,
+        "scaler.pkl"
+    )
+
     joblib.dump(scaler, scaler_path)
 
     if verbose:
-        print("\nScaler saved successfully!")
+        print(
+            "\nScaler saved successfully:",
+            scaler_path
+        )
+
+    # --------------------------------------------------------
+    # 12. Return results for existing scripts
+    # --------------------------------------------------------
 
     return (
         X_train,
@@ -163,5 +332,21 @@ def preprocess_data(verbose=True):
     )
 
 
+# ============================================================
+# MAIN
+# ============================================================
+
 if __name__ == "__main__":
+    X, y = load_raw_data()
+
+    print("Raw data loaded successfully.")
+    print("Feature shape:", X.shape)
+    print("Target shape:", y.shape)
+    print("\nAttrition distribution:")
+    print(y.value_counts().rename(index={
+        0: "No",
+        1: "Yes"
+    }))
+
+    print("\nRunning legacy preprocessing...")
     preprocess_data()

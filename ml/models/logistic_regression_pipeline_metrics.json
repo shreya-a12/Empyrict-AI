@@ -1,0 +1,11 @@
+{
+    "model": "Logistic Regression Pipeline",
+    "accuracy": 0.8639455782312925,
+    "precision": 0.64,
+    "recall": 0.3404255319148936,
+    "f1_score": 0.4444444444444444,
+    "roc_auc": 0.8102334395727453,
+    "threshold": 0.5,
+    "test_size": 0.2,
+    "random_state": 42
+}

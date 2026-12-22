@@ -1,58 +1,220 @@
+
 import os
 import joblib
+import pandas as pd
 
+from sklearn.model_selection import train_test_split
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
-    confusion_matrix
+    confusion_matrix,
+    roc_auc_score,
+    f1_score,
+    precision_score,
+    recall_score
 )
 
-from data_preprocessing import preprocess_data
+from data_preprocessing import load_raw_data
 
-# Load preprocessed data
-(
-    X_train,
-    X_test,
-    X_train_scaled,
-    X_test_scaled,
-    y_train,
-    y_test,
-    scaler,
-    label_encoder
-) = preprocess_data(verbose=False)
 
-# Train Logistic Regression model
-model = LogisticRegression(random_state=42, max_iter=1000)
+def train_logistic_regression():
+    # --------------------------------------------------
+    # 1. Load raw data
+    # --------------------------------------------------
+    X, y = load_raw_data()
 
-model.fit(X_train_scaled, y_train)
+    print("\n==============================")
+    print("Logistic Regression Training")
+    print("==============================")
 
-# Make predictions
-y_pred = model.predict(X_test_scaled)
+    print("\nDataset shape:", X.shape)
+    print("Target distribution:")
+    print(y.value_counts().rename(index={0: "No", 1: "Yes"}))
 
-# Model Evaluation
-accuracy = accuracy_score(y_test, y_pred)
+    # --------------------------------------------------
+    # 2. Split raw data BEFORE preprocessing
+    # --------------------------------------------------
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=0.2,
+        random_state=42,
+        stratify=y
+    )
 
-print("\n==============================")
-print("Logistic Regression Results")
-print("==============================")
+    print("\nTraining set:", X_train.shape)
+    print("Testing set:", X_test.shape)
 
-print(f"\nAccuracy : {accuracy:.4f}")
+    # --------------------------------------------------
+    # 3. Identify numerical and categorical columns
+    # --------------------------------------------------
+    numeric_features = X_train.select_dtypes(
+        include=["number"]
+    ).columns.tolist()
 
-print("\nClassification Report:")
-print(classification_report(y_test, y_pred))
+    categorical_features = X_train.select_dtypes(
+        exclude=["number"]
+    ).columns.tolist()
 
-print("\nConfusion Matrix:")
-print(confusion_matrix(y_test, y_pred))
+    # --------------------------------------------------
+    # 4. Define preprocessing
+    # --------------------------------------------------
+    numeric_pipeline = Pipeline(
+        steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler())
+        ]
+    )
 
-# Save Model
-current_dir = os.path.dirname(__file__)
+    categorical_pipeline = Pipeline(
+        steps=[
+            (
+                "imputer",
+                SimpleImputer(strategy="most_frequent")
+            ),
+            (
+                "encoder",
+                OneHotEncoder(
+                    drop="first",
+                    handle_unknown="ignore"
+                )
+            )
+        ]
+    )
 
-models_path = os.path.join(current_dir, "..", "models")
-os.makedirs(models_path, exist_ok=True)
+    preprocessor = ColumnTransformer(
+        transformers=[
+            ("numeric", numeric_pipeline, numeric_features),
+            (
+                "categorical",
+                categorical_pipeline,
+                categorical_features
+            )
+        ]
+    )
 
-model_path = os.path.join(models_path, "logistic_regression.pkl")
+    # --------------------------------------------------
+    # 5. Create complete preprocessing + model pipeline
+    # --------------------------------------------------
+    model_pipeline = Pipeline(
+        steps=[
+            ("preprocessor", preprocessor),
+            (
+                "classifier",
+                LogisticRegression(
+                    random_state=42,
+                    max_iter=1000
+                )
+            )
+        ]
+    )
 
-joblib.dump(model, model_path)
+    # --------------------------------------------------
+    # 6. Train the complete pipeline
+    # --------------------------------------------------
+    print("\nTraining model...")
 
-print("\nModel saved successfully!")
+    model_pipeline.fit(X_train, y_train)
+
+    # --------------------------------------------------
+    # 7. Evaluate on the held-out test split
+    # --------------------------------------------------
+    y_pred = model_pipeline.predict(X_test)
+    y_prob = model_pipeline.predict_proba(X_test)[:, 1]
+
+    accuracy = accuracy_score(y_test, y_pred)
+    precision = precision_score(
+        y_test, y_pred, zero_division=0
+    )
+    recall = recall_score(
+        y_test, y_pred, zero_division=0
+    )
+    f1 = f1_score(
+        y_test, y_pred, zero_division=0
+    )
+    roc_auc = roc_auc_score(y_test, y_prob)
+
+    print("\n==============================")
+    print("Logistic Regression Results")
+    print("==============================")
+
+    print(f"\nAccuracy  : {accuracy:.4f}")
+    print(f"Precision : {precision:.4f}")
+    print(f"Recall    : {recall:.4f}")
+    print(f"F1 Score  : {f1:.4f}")
+    print(f"ROC-AUC   : {roc_auc:.4f}")
+
+    print("\nClassification Report:")
+    print(
+        classification_report(
+            y_test,
+            y_pred,
+            labels=[0, 1],
+            target_names=["No Attrition", "Attrition"],
+            zero_division=0
+        )
+    )
+
+    print("\nConfusion Matrix:")
+    print(confusion_matrix(y_test, y_pred, labels=[0, 1]))
+
+    # --------------------------------------------------
+    # 8. Save to a NEW artifact
+    # --------------------------------------------------
+    current_dir = os.path.dirname(
+        os.path.abspath(__file__)
+    )
+
+    models_path = os.path.abspath(
+        os.path.join(current_dir, "..", "models")
+    )
+    os.makedirs(models_path, exist_ok=True)
+
+    model_path = os.path.join(
+        models_path,
+        "logistic_regression_pipeline.pkl"
+    )
+
+    joblib.dump(model_pipeline, model_path)
+
+    # Save separate metrics for this pipeline experiment.
+    metrics = {
+        "model": "Logistic Regression Pipeline",
+        "accuracy": float(accuracy),
+        "precision": float(precision),
+        "recall": float(recall),
+        "f1_score": float(f1),
+        "roc_auc": float(roc_auc),
+        "threshold": 0.5,
+        "test_size": 0.2,
+        "random_state": 42
+    }
+
+    metrics_path = os.path.join(
+        models_path,
+        "logistic_regression_pipeline_metrics.json"
+    )
+
+    import json
+
+    with open(metrics_path, "w", encoding="utf-8") as file:
+        json.dump(metrics, file, indent=4)
+
+    print("\nPipeline saved successfully to:")
+    print(model_path)
+
+    print("\nMetrics saved to:")
+    print(metrics_path)
+
+    print(
+        "\nExisting production model files were not overwritten."
+    )
+
+
+if __name__ == "__main__":
+    train_logistic_regression()

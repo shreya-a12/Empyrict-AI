@@ -1,150 +1,197 @@
+
 import os
-import json
 import joblib
 import pandas as pd
 
 
 # ============================================================
-# PATHS
+# PATHS AND CONFIGURATION
 # ============================================================
 
-current_dir = os.path.dirname(__file__)
+CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 
-models_path = os.path.join(current_dir, "..", "models")
-
-deployment_config_path = os.path.join(
-    models_path,
-    "deployment_config.json"
+MODELS_PATH = os.path.abspath(
+    os.path.join(CURRENT_DIR, "..", "models")
 )
 
-feature_columns_path = os.path.join(
-    models_path,
-    "feature_columns.pkl"
-)
-
-scaler_path = os.path.join(
-    models_path,
-    "scaler.pkl"
-)
-
-
-# ============================================================
-# LOAD DEPLOYMENT CONFIGURATION
-# ============================================================
-
-if not os.path.exists(deployment_config_path):
-    raise FileNotFoundError(
-        "deployment_config.json not found."
+DATASET_PATH = os.path.abspath(
+    os.path.join(
+        CURRENT_DIR,
+        "..",
+        "..",
+        "dataset",
+        "WA_Fn-UseC_-HR-Employee-Attrition.csv"
     )
+)
 
-with open(deployment_config_path, "r") as file:
-    deployment_config = json.load(file)
+# Production decision threshold: 0.50
+# Probability >= 0.50 -> predicted attrition
+# Probability < 0.50  -> predicted no attrition
+ATTRITION_THRESHOLD = 0.50
 
-model_file = deployment_config["model_file"]
-requires_scaling = deployment_config["requires_scaling"]
+# Use the new preprocessing pipeline.
+MODEL_PATH = os.path.join(
+    MODELS_PATH,
+    "logistic_regression_pipeline.pkl"
+)
 
 
 # ============================================================
 # LOAD MODEL
 # ============================================================
 
-model_path = os.path.join(
-    models_path,
-    model_file
-)
-
-if not os.path.exists(model_path):
+if not os.path.exists(MODEL_PATH):
     raise FileNotFoundError(
-        f"{model_file} not found."
+        f"Trained model pipeline not found: {MODEL_PATH}\n"
+        "Run: python ml/src/train_logistic_regression.py"
     )
 
-model = joblib.load(model_path)
+model = joblib.load(MODEL_PATH)
 
-
-# ============================================================
-# LOAD FEATURE COLUMNS
-# ============================================================
-
-if not os.path.exists(feature_columns_path):
-    raise FileNotFoundError(
-        "feature_columns.pkl not found."
+if not hasattr(model, "predict_proba"):
+    raise TypeError(
+        "The loaded model must support predict_proba()."
     )
 
-feature_columns = joblib.load(
-    feature_columns_path
-)
+if not hasattr(model, "named_steps"):
+    raise TypeError(
+        "Expected a scikit-learn Pipeline with named steps."
+    )
+
+if "preprocessor" not in model.named_steps:
+    raise ValueError(
+        "The loaded pipeline must contain a preprocessor step."
+    )
+
+if "classifier" not in model.named_steps:
+    raise ValueError(
+        "The loaded pipeline must contain a classifier step."
+    )
+
+classifier = model.named_steps["classifier"]
+
+if not hasattr(classifier, "classes_"):
+    raise ValueError(
+        "The classifier must be fitted before predictions."
+    )
+
+MODEL_CLASSES = list(classifier.classes_)
+
+if 0 not in MODEL_CLASSES or 1 not in MODEL_CLASSES:
+    raise ValueError(
+        "Expected model classes 0 (No Attrition) "
+        "and 1 (Attrition)."
+    )
+
+ATTRITION_INDEX = MODEL_CLASSES.index(1)
+STAYING_INDEX = MODEL_CLASSES.index(0)
 
 
 # ============================================================
-# LOAD SCALER (ONLY IF REQUIRED)
-# ============================================================
-
-scaler = None
-
-if requires_scaling:
-
-    if not os.path.exists(scaler_path):
-        raise FileNotFoundError(
-            "scaler.pkl not found."
-        )
-
-    scaler = joblib.load(scaler_path)
-
-
-# ============================================================
-# PREPROCESS INPUT DATA
+# PREPARE RAW INPUT
 # ============================================================
 
 def preprocess_input(df):
+    """
+    Validate raw employee features.
+
+    The saved sklearn pipeline handles imputation,
+    encoding, and scaling internally.
+    """
+
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError(
+            "Input must be a pandas DataFrame."
+        )
+
+    if df.empty:
+        raise ValueError(
+            "Input DataFrame cannot be empty."
+        )
 
     df = df.copy()
 
-    # Drop unnecessary columns if present
-    columns_to_drop = [
-        "EmployeeCount",
-        "EmployeeNumber",
-        "Over18",
-        "StandardHours"
-    ]
-
+    # Remove target if present.
     df = df.drop(
-        columns=columns_to_drop,
+        columns=["Attrition"],
         errors="ignore"
     )
 
-    # One Hot Encoding
-    df = pd.get_dummies(
-        df,
-        drop_first=True
+    # Remove columns excluded during training.
+    df = df.drop(
+        columns=[
+            "EmployeeCount",
+            "EmployeeNumber",
+            "Over18",
+            "StandardHours"
+        ],
+        errors="ignore"
     )
 
-    # Add missing columns
-    for column in feature_columns:
+    preprocessor = model.named_steps["preprocessor"]
 
-        if column not in df.columns:
-            df[column] = 0
+    expected_features = list(
+        preprocessor.feature_names_in_
+    )
 
-    # Remove extra columns
-    extra_columns = [
+    missing_features = [
         column
-        for column in df.columns
-        if column not in feature_columns
+        for column in expected_features
+        if column not in df.columns
     ]
 
-    if extra_columns:
-        df.drop(
-            columns=extra_columns,
-            inplace=True
+    extra_features = [
+        column
+        for column in df.columns
+        if column not in expected_features
+    ]
+
+    if missing_features:
+        raise ValueError(
+            "Input is missing required employee features: "
+            + ", ".join(missing_features)
         )
 
-    # Arrange columns
-    df = df[feature_columns]
+    if extra_features:
+        raise ValueError(
+            "Input contains unexpected features: "
+            + ", ".join(extra_features)
+        )
 
-    # Scaling
-    if requires_scaling:
-        df = scaler.transform(df)
+    # Preserve the feature order used during training.
+    return df[expected_features]
 
-    return df
+
+# ============================================================
+# PREDICTION LOGIC
+# ============================================================
+
+def predict_from_probabilities(probabilities):
+    """
+    Convert attrition probabilities into binary predictions.
+
+    Probability >= 0.50 -> 1 (Attrition)
+    Probability < 0.50  -> 0 (No Attrition)
+    """
+
+    probabilities = pd.Series(probabilities, dtype=float)
+
+    if probabilities.isna().any():
+        raise ValueError(
+            "Probabilities cannot contain missing values."
+        )
+
+    if (
+        (probabilities < 0).any()
+        or (probabilities > 1).any()
+    ):
+        raise ValueError(
+            "Probabilities must be between 0 and 1."
+        )
+
+    return (
+        probabilities.to_numpy() >= ATTRITION_THRESHOLD
+    ).astype(int)
 
 
 # ============================================================
@@ -152,6 +199,12 @@ def preprocess_input(df):
 # ============================================================
 
 def classify_risk(probability):
+    """
+    Classify risk using attrition probability as a percentage.
+
+    These project-defined risk bands are separate from
+    the 0.50 binary classification threshold.
+    """
 
     if probability < 30:
         return "Low"
@@ -167,64 +220,90 @@ def classify_risk(probability):
 # ============================================================
 
 def generate_recommendation(probability):
+    """
+    Generate a supportive recommendation based on estimated risk.
+    """
 
     if probability < 30:
-
         return (
-            "Employee has a low attrition risk. "
-            "Continue regular engagement."
+            "The model estimates relatively low attrition risk. "
+            "Continue regular employee engagement and check-ins."
         )
 
     elif probability < 70:
-
         return (
-            "Employee has a moderate attrition risk. "
-            "Schedule periodic check-ins."
+            "The model estimates moderate attrition risk. "
+            "Consider a supportive check-in to understand "
+            "the employee's needs and concerns."
         )
 
     return (
-        "Employee has a high attrition risk. "
-        "Immediate HR intervention is recommended."
+        "The model estimates elevated attrition risk. "
+        "Consider a confidential, supportive HR conversation "
+        "before deciding on any intervention."
     )
+
+
 # ============================================================
 # SINGLE EMPLOYEE PREDICTION
 # ============================================================
 
 def predict_single_employee(df):
-
     """
-    Predict attrition for a single employee.
+    Predict attrition for exactly one employee.
 
-    Parameters
-    ----------
-    df : pandas.DataFrame
-        DataFrame containing exactly one employee.
-
-    Returns
-    -------
-    dict
-        Prediction result.
+    Returns prediction, probabilities, risk level,
+    decision threshold, and HR recommendation.
     """
+
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError(
+            "Input must be a pandas DataFrame."
+        )
+
+    if len(df) != 1:
+        raise ValueError(
+            "Single prediction requires exactly one employee row."
+        )
 
     processed_data = preprocess_input(df)
 
-    prediction = model.predict(processed_data)[0]
-    probabilities = model.predict_proba(processed_data)[0]
+    probabilities = model.predict_proba(processed_data)
 
-    probability_leaving = round(probabilities[1] * 100, 2)
-    probability_staying = round(probabilities[0] * 100, 2)
+    probability_leaving = float(
+        probabilities[0, ATTRITION_INDEX]
+    )
 
-    result = {
-        "Prediction": "Yes" if prediction == 1 else "No",
-        "Probability_Leaving": probability_leaving,
-        "Probability_Staying": probability_staying,
-        "Risk_Level": classify_risk(probability_leaving),
+    probability_staying = float(
+        probabilities[0, STAYING_INDEX]
+    )
+
+    prediction = int(
+        predict_from_probabilities(
+            [probability_leaving]
+        )[0]
+    )
+
+    leaving_percent = round(
+        probability_leaving * 100, 2
+    )
+
+    staying_percent = round(
+        probability_staying * 100, 2
+    )
+
+    return {
+        "Prediction": (
+            "Yes" if prediction == 1 else "No"
+        ),
+        "Decision_Threshold": ATTRITION_THRESHOLD,
+        "Probability_Leaving": leaving_percent,
+        "Probability_Staying": staying_percent,
+        "Risk_Level": classify_risk(leaving_percent),
         "Recommendation": generate_recommendation(
-            probability_leaving
+            leaving_percent
         )
     }
-
-    return result
 
 
 # ============================================================
@@ -232,28 +311,39 @@ def predict_single_employee(df):
 # ============================================================
 
 def predict_bulk_employees(df):
-
     """
     Predict attrition for multiple employees.
 
-    Parameters
-    ----------
-    df : pandas.DataFrame
-        Employee dataset.
-
-    Returns
-    -------
-    pandas.DataFrame
-        Original data with prediction columns.
+    Returns a copy of the original data with prediction
+    results added. The target column is not used as input.
     """
+
+    if not isinstance(df, pd.DataFrame):
+        raise TypeError(
+            "Input must be a pandas DataFrame."
+        )
+
+    if df.empty:
+        raise ValueError(
+            "Input DataFrame cannot be empty."
+        )
 
     processed_data = preprocess_input(df)
 
-    predictions = model.predict(processed_data)
     probabilities = model.predict_proba(processed_data)
 
-    probability_leaving = probabilities[:, 1] * 100
-    probability_staying = probabilities[:, 0] * 100
+    probability_leaving = (
+        probabilities[:, ATTRITION_INDEX]
+    )
+
+    probability_staying = (
+        probabilities[:, STAYING_INDEX]
+    )
+
+    # Use exactly the same threshold as single predictions.
+    predictions = predict_from_probabilities(
+        probability_leaving
+    )
 
     result = df.copy()
 
@@ -262,51 +352,52 @@ def predict_bulk_employees(df):
         for prediction in predictions
     ]
 
+    result["Decision_Threshold"] = ATTRITION_THRESHOLD
+
     result["Probability_Leaving"] = (
-        probability_leaving.round(2)
-    )
+        probability_leaving * 100
+    ).round(2)
 
     result["Probability_Staying"] = (
-        probability_staying.round(2)
-    )
+        probability_staying * 100
+    ).round(2)
 
     result["Risk_Level"] = [
         classify_risk(probability)
-        for probability in probability_leaving
+        for probability in probability_leaving * 100
     ]
 
     result["Recommendation"] = [
         generate_recommendation(probability)
-        for probability in probability_leaving
+        for probability in probability_leaving * 100
     ]
 
     return result
 
 
 # ============================================================
-# MAIN (TESTING)
+# MAIN: TESTING
 # ============================================================
 
 if __name__ == "__main__":
 
-    dataset_path = os.path.join(
-        current_dir,
-        "..",
-        "..",
-        "dataset",
-        "WA_Fn-UseC_-HR-Employee-Attrition.csv"
-    )
-
-    if not os.path.exists(dataset_path):
+    if not os.path.exists(DATASET_PATH):
         raise FileNotFoundError(
-            "Dataset not found."
+            f"Dataset not found: {DATASET_PATH}"
         )
 
-    dataset = pd.read_csv(dataset_path)
+    dataset = pd.read_csv(DATASET_PATH)
 
+    # Use an example employee without passing the true
+    # Attrition label into the prediction features.
     sample_employee = dataset.drop(
         columns=["Attrition"]
     ).iloc[[0]]
+
+    print("\nEmpyrict AI - Baseline Logistic Regression")
+    print("=" * 60)
+    print(f"Model: {os.path.basename(MODEL_PATH)}")
+    print(f"Decision threshold: {ATTRITION_THRESHOLD:.2f}")
 
     print("\nSingle Employee Prediction")
     print("=" * 60)
@@ -325,4 +416,15 @@ if __name__ == "__main__":
         sample_employee
     )
 
-    print(bulk_prediction)
+    print(
+        bulk_prediction[
+            [
+                "Prediction",
+                "Decision_Threshold",
+                "Probability_Leaving",
+                "Probability_Staying",
+                "Risk_Level",
+                "Recommendation"
+            ]
+        ].to_string(index=False)
+    )
